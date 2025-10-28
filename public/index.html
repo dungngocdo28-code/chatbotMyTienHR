@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="UTF-8" />
+<title>💼 Chatbot Mỹ Tiên — Phỏng vấn nhân sự (Giọng Ban Mai)</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+body {
+  background: linear-gradient(180deg,#f4f6f8 0%,#eef2f6 100%);
+  font-family: "Inter", sans-serif;
+  display: flex; flex-direction: column;
+  align-items: center; justify-content: center;
+  height: 100vh; text-align: center;
+}
+.avatar-frame {
+  width: 260px; height: 260px; border-radius: 20px;
+  overflow: hidden; box-shadow: 0 8px 30px rgba(0,0,0,0.15);
+}
+button {
+  background: #f06b9a; color: white;
+  border: none; border-radius: 8px;
+  padding: 12px 20px; font-size: 16px;
+  cursor: pointer; margin-top: 16px;
+}
+button:hover { background: #f28aa8; }
+.status { margin-top: 10px; color: #444; }
+</style>
+</head>
+<body>
+<h1>💬 Mỹ Tiên — Phỏng vấn nhân sự</h1>
+<div class="avatar-frame"><img src="avatar_hr.png" width="260" height="260" alt="Mỹ Tiên"></div>
+<button id="startBtn">🎙️ Bắt đầu phỏng vấn</button>
+<p class="status" id="statusText">Nhấn để bắt đầu...</p>
+
+<script>
+const QUESTIONS = [
+  "Chào bạn, hôm nay bạn thế nào?",
+  "Tôi thấy bạn thường đến họp hơi trễ vài phút. Bạn nghĩ sao về điều này?",
+  "Tôi đã giúp bạn hoàn thành phần bài của bạn rồi đó.",
+  "Cảm ơn bạn vì cuộc trao đổi hôm nay."
+];
+let current = 0, recognition, waitingGoodbye = false;
+
+/* === Phát giọng Ban Mai (FPT) === */
+async function speak(text) {
+  try {
+    const resp = await fetch("/api/tts", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text })
+    });
+
+    if (!resp.ok) throw new Error("TTS request failed");
+
+    const blob = await resp.blob();
+    const audio = new Audio(URL.createObjectURL(blob));
+    audio.volume = 1.2; // 🔊 to hơn 20%
+    return new Promise(res => {
+      audio.onended = res;
+      audio.play();
+    });
+  } catch (err) {
+    console.error("TTS Error:", err);
+    alert("⚠️ Không thể phát giọng nói. Kiểm tra lại FPT_API_KEY hoặc mạng.");
+  }
+}
+
+/* === GPT phản hồi theo nội dung === */
+async function getGPT(userInput) {
+  const res = await fetch("/api/chat", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ message: userInput, contextIndex: current })
+  });
+  const data = await res.json();
+  return data.reply || "Cảm ơn bạn nhé.";
+}
+
+/* === Nhận giọng nói người dùng === */
+function initSpeech() {
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  const r = new SR();
+  r.lang = "vi-VN"; r.interimResults = false;
+  r.onstart = () => status("🎧 Đang nghe...");
+  r.onend = () => status("⏳ Đang xử lý...");
+  r.onerror = () => status("Không nghe rõ, thử lại nhé!");
+  r.onresult = async e => {
+    const text = e.results[0][0].transcript;
+    status("🧠 Đang phản hồi...");
+    if (waitingGoodbye) {
+      await speak("Rất vui được trò chuyện cùng bạn. Hẹn gặp lại trong buổi làm việc tiếp theo!");
+      status("✅ Kết thúc phỏng vấn.");
+      return;
+    }
+    const reply = await getGPT(text);
+    await speak(reply);
+    current++;
+    if (current < QUESTIONS.length) {
+      await speak(QUESTIONS[current]);
+      r.start();
+    } else {
+      waitingGoodbye = true;
+      await speak("Cảm ơn bạn vì cuộc trao đổi hôm nay.");
+      r.start();
+    }
+  };
+  return r;
+}
+
+/* === Hiển thị trạng thái === */
+function status(t){ document.getElementById("statusText").textContent = t; }
+
+/* === Bắt đầu phỏng vấn === */
+document.getElementById("startBtn").onclick = async () => {
+  current = 0; waitingGoodbye = false;
+  recognition = initSpeech();
+  await speak("Xin chào, tôi là Mỹ Tiên, phụ trách nhân sự. Rất vui được gặp bạn hôm nay!");
+  await speak(QUESTIONS[current]);
+  recognition.start();
+};
+</script>
+</body>
+</html>
